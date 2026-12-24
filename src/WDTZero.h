@@ -25,7 +25,7 @@
 //        Software Configured is the following variable 'ewtcounter', passing 16 bits datas, paired in 4x4
 //        w=CNT[3]EWen[1]  x=DIV[4]  y=PER[4]  z=EW[4]   
 //        WARNING 1 : > PER[4] MUST BE LARGER THAN EW[4] ! -> otherise HARD RESET IS QUICKER THAN THE EW-ISR ROUTINE
-//        WARNING 2 : > Changing DIV[] CAN SCREW UP YOUR RTC !!!, best left at 0x4
+//        WARNING 2 : > Changing DIV[] affects every user of the selected generator.
 //
 //                     HeX[0wxyz]     
 # define WDT_OFF           0x0000    // WDT off
@@ -56,7 +56,11 @@ class WDTZero
   public:
     WDTZero();
     void clear();
-    void setup(unsigned int wdtzerosetup);  
+    // setup() retains the original GCLK2 behaviour.
+    void setup(unsigned int wdtzerosetup);
+    // Select an unused SAMD21 generator before enabling the watchdog.
+    // Returns false without touching the hardware for an invalid or core ID.
+    bool setupWithClock(unsigned int wdtzerosetup, unsigned int generator);
     void attachShutdown(voidFuncPtr callback);
     void detachShutdown();
   private:                      // wdtsetup varaible is split out in Hex[wxyx] as follows :
