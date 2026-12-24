@@ -27,7 +27,13 @@ WDTZero::WDTZero()
 }
 
 void WDTZero::setup(unsigned int wdtzerosetup) {
-  // One-time initialization of watchdog timer.
+  setupWithClock(wdtzerosetup, 2);
+}
+
+bool WDTZero::setupWithClock(unsigned int wdtzerosetup, unsigned int generator) {
+  // Arduino's SAMD21 core configures GCLK0, GCLK1 and GCLK3 at startup.
+  if (generator < 2 || generator == 3 || generator >= GCLK_GEN_NUM)
+    return false;
 
 if (!wdtzerosetup){                   // code 0x00 stops the watchdog
     NVIC_DisableIRQ(WDT_IRQn);        // disable IRQ
@@ -43,7 +49,7 @@ else {
 
 _z = (char) (wdtzerosetup&0x000f);       // lower quad bits = EWoffset
 _y = (char) ((wdtzerosetup>>4)&0x000f);  // second quad bits = PER
-_x = (char) ((wdtzerosetup>>8)&0x000f);  // third quad bits = DIV -> WARNING: Changing DIV CAN SCREW UP YOUR RTC !!!, best left at 0x4
+_x = (char) ((wdtzerosetup>>8)&0x000f);  // third quad bits = DIV -> keep 0x4 for the predefined intervals
 _w = (char) ((wdtzerosetup>>12)&0x0001); // upper quad bits - bit[0] = EW enable
 _ewtcounter = 0x01<<( (wdtzerosetup>>13)&0x0007); // make new software EWT counter value : upper quad :  3 bits -> 2^ bit[3:1] 
 WDTZeroCounter = _ewtcounter;            // SET Software EWT counter - used in ISR and Clear functions
@@ -55,19 +61,18 @@ WDTZeroCounter = _ewtcounter;            // SET Software EWT counter - used in I
 #endif
 
 
-  // Generic clock generator 2, divisor = 32 (2^(DIV+1))  = _x
-  GCLK->GENDIV.reg = GCLK_GENDIV_ID(2) | GCLK_GENDIV_DIV(_x);
-  // Enable clock generator 2 using low-power 32.768kHz oscillator.
-  // With /32 divisor above, this yields 1024Hz clock.
-  GCLK->GENCTRL.reg = GCLK_GENCTRL_ID(2) |
+  // Divide OSCULP32K by 2^(_x + 1), giving 1024 Hz for _x = 4.
+  GCLK->GENDIV.reg = GCLK_GENDIV_ID(generator) | GCLK_GENDIV_DIV(_x);
+  while(GCLK->STATUS.bit.SYNCBUSY);
+  GCLK->GENCTRL.reg = GCLK_GENCTRL_ID(generator) |
                       GCLK_GENCTRL_GENEN |
                       GCLK_GENCTRL_SRC_OSCULP32K |
                       GCLK_GENCTRL_DIVSEL;
   while(GCLK->STATUS.bit.SYNCBUSY);
-  // WDT clock = clock gen 2
   GCLK->CLKCTRL.reg = GCLK_CLKCTRL_ID_WDT |
                       GCLK_CLKCTRL_CLKEN |
-                      GCLK_CLKCTRL_GEN_GCLK2;
+                      GCLK_CLKCTRL_GEN(generator);
+  while(GCLK->STATUS.bit.SYNCBUSY);
 
   // Enable WDT early-warning interrupt
   NVIC_DisableIRQ(WDT_IRQn);
@@ -82,7 +87,8 @@ WDTZeroCounter = _ewtcounter;            // SET Software EWT counter - used in I
   while(WDT->STATUS.bit.SYNCBUSY);       // Sync CTRL write
   WDT->CTRL.bit.ENABLE     = 1;          // Start watchdog now!
   while(WDT->STATUS.bit.SYNCBUSY);
-}  
+}
+  return true;
 }
 
 void WDTZero::clear() {
